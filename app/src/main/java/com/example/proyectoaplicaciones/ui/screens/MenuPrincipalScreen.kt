@@ -49,7 +49,7 @@ fun MenuPrincipalScreen(
         mostrarContenido = true
     }
 
-    // Identificación del perfil conectado.
+    // Identificación de los tres perfiles.
     val esEjecutivo = usuario.rol.equals(
         "EJECUTIVO_COMERCIAL",
         ignoreCase = true
@@ -57,6 +57,11 @@ fun MenuPrincipalScreen(
 
     val esSupervisor = usuario.rol.equals(
         "SUPERVISOR_COMERCIAL",
+        ignoreCase = true
+    )
+
+    val esGestionActivaciones = usuario.rol.equals(
+        "GESTION_ACTIVACIONES",
         ignoreCase = true
     )
 
@@ -205,8 +210,20 @@ fun MenuPrincipalScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                // Lector QR disponible para ambos perfiles.
+                // Opciones de Gestión de Activaciones.
+                if (esGestionActivaciones) {
+
+                    Button(
+                        onClick = alVerEventos,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Gestionar activaciones")
+                    }
+                }
+
+                // Lector QR disponible para los dos perfiles originales.
                 if (esEjecutivo || esSupervisor) {
+
                     Button(
                         onClick = alAbrirLectorQR,
                         modifier = Modifier.fillMaxWidth()

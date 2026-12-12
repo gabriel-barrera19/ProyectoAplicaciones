@@ -90,7 +90,9 @@ fun AppNavigation() {
     )
 
     val eventoRepository = EventoRepository(
-        database.eventoDao()
+        eventoDao = database.eventoDao(),
+        asistenciaDao = database.asistenciaDao(),
+        activacionDao = database.activacionDao()
     )
 
     // Fábrica de ViewModels.
@@ -556,7 +558,8 @@ fun AppNavigation() {
 
             val tienePermiso =
                 usuario?.rol?.equals("EJECUTIVO_COMERCIAL", true) == true ||
-                        usuario?.rol?.equals("SUPERVISOR_COMERCIAL", true) == true
+                usuario?.rol?.equals("SUPERVISOR_COMERCIAL", true) == true ||
+                usuario?.rol?.equals("GESTION_ACTIVACIONES", true) == true
 
             LaunchedEffect(usuario) {
                 if (usuario != null && !tienePermiso) {

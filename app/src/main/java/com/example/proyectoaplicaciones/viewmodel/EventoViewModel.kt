@@ -3,6 +3,7 @@ package com.example.proyectoaplicaciones.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyectoaplicaciones.data.local.EventoEntity
+import com.example.proyectoaplicaciones.data.local.ActivacionEntity
 import com.example.proyectoaplicaciones.model.EventoErrores
 import com.example.proyectoaplicaciones.model.EventoUiState
 import com.example.proyectoaplicaciones.repository.EventoRepository
@@ -12,11 +13,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
  * ViewModel del módulo de eventos.
- * Gestiona el formulario, las validaciones y las operaciones CRUD.
+ * Gestiona el formulario, las validaciones,
+ * las operaciones CRUD, las asistencias y las activaciones.
  */
 class EventoViewModel(
     private val repository: EventoRepository
@@ -346,6 +350,104 @@ class EventoViewModel(
     // Consulta eventos asociados a una organización.
     fun obtenerEventosPorOrganizacion(organizacionId: Int) =
         repository.obtenerPorOrganizacion(organizacionId)
+
+    // -------------------------------------------------
+    // FUNCIONES DE ASISTENCIA DEL PERFIL DE ACTIVACIONES
+    // -------------------------------------------------
+
+    // Confirma la asistencia de un usuario a un evento.
+    fun confirmarAsistencia(eventoId: Int, usuarioCorreo: String) {
+        viewModelScope.launch {
+            try {
+                val yaConfirmo = repository.yaConfirmoAsistencia(
+                    eventoId,
+                    usuarioCorreo
+                )
+
+                if (yaConfirmo) {
+                    _mensaje.value =
+                        "Ya confirmaste tu asistencia a este evento."
+                } else {
+                    repository.confirmarAsistencia(
+                        eventoId,
+                        usuarioCorreo
+                    )
+
+                    _mensaje.value =
+                        "Asistencia confirmada correctamente."
+                }
+            } catch (e: Exception) {
+                _mensaje.value = "Error al confirmar la asistencia."
+            }
+        }
+    }
+
+    // Obtiene los eventos a los que el usuario ya confirmó asistencia.
+    fun obtenerEventosConfirmados(
+        usuarioCorreo: String
+    ): Flow<List<EventoEntity>> {
+
+        return combine(
+            repository.obtenerTodos(),
+            repository.obtenerAsistenciasPorUsuario(usuarioCorreo)
+        ) { listaEventos, listaAsistencias ->
+
+            val idsConfirmados = listaAsistencias
+                .map { it.eventoId }
+                .toSet()
+
+            listaEventos.filter { evento ->
+                evento.id in idsConfirmados
+            }
+        }
+    }
+
+    // -------------------------------------------------
+    // FUNCIONES DE ACTIVACIÓN
+    // PERFIL GESTIÓN DE ACTIVACIONES
+    // -------------------------------------------------
+
+    // Guarda la información de activación de un evento.
+    fun guardarActivacion(
+        eventoId: Int,
+        responsable: String,
+        resultado: String,
+        observacionesResultado: String,
+        proximasAcciones: String
+    ) {
+        viewModelScope.launch {
+            try {
+                if (responsable.isBlank()) {
+                    _mensaje.value = "Debes asignar un responsable."
+                    return@launch
+                }
+
+                val activacion = ActivacionEntity(
+                    eventoId = eventoId,
+                    responsable = responsable.trim(),
+                    resultado = resultado.trim(),
+                    observacionesResultado = observacionesResultado.trim(),
+                    proximasAcciones = proximasAcciones.trim()
+                )
+
+                repository.guardarActivacion(activacion)
+
+                _mensaje.value =
+                    "Información de activación guardada correctamente."
+
+            } catch (e: Exception) {
+                _mensaje.value =
+                    "Error al guardar la activación: ${e.localizedMessage ?: "error desconocido"}"
+            }
+        }
+    }
+
+    // Consulta la información de activación de un evento.
+    fun obtenerActivacionPorEvento(
+        eventoId: Int
+    ): Flow<ActivacionEntity?> {
+        return repository.obtenerActivacionPorEvento(eventoId)
+    }
 
     // Limpia el mensaje mostrado en pantalla.
     fun limpiarMensaje() {

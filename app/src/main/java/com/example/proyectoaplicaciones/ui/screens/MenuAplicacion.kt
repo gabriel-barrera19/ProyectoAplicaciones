@@ -36,6 +36,11 @@ fun MenuAplicacion(
         ignoreCase = true
     )
 
+    val esGestionActivaciones = usuario.rol.equals(
+        "GESTION_ACTIVACIONES",
+        ignoreCase = true
+    )
+
     val tituloOportunidades = if (esSupervisor) {
         "Consultar oportunidades"
     } else {
@@ -60,6 +65,7 @@ fun MenuAplicacion(
         }
     ) {
 
+        // Opción disponible para todos los perfiles.
         DropdownMenuItem(
             text = {
                 Text("Menú principal")
@@ -70,7 +76,8 @@ fun MenuAplicacion(
             }
         )
 
-        if (mostrarOportunidades) {
+        // Gestión de Activaciones no puede acceder a oportunidades.
+        if (mostrarOportunidades && !esGestionActivaciones) {
             DropdownMenuItem(
                 text = {
                     Text(tituloOportunidades)
@@ -82,14 +89,15 @@ fun MenuAplicacion(
             )
         }
 
+        // Eventos: Gestión de Activaciones accede a su módulo.
         if (alVerEventos != null) {
             DropdownMenuItem(
                 text = {
                     Text(
-                        if (esSupervisor) {
-                            "Consultar eventos"
-                        } else {
-                            "Gestionar eventos"
+                        when {
+                            esGestionActivaciones -> "Gestionar activaciones"
+                            esSupervisor -> "Consultar eventos"
+                            else -> "Gestionar eventos"
                         }
                     )
                 },
@@ -100,7 +108,8 @@ fun MenuAplicacion(
             )
         }
 
-        if (alVerOrganizaciones != null) {
+        // Organizaciones: solo Ejecutivo y Supervisor.
+        if (alVerOrganizaciones != null && !esGestionActivaciones) {
             DropdownMenuItem(
                 text = {
                     Text(
@@ -118,7 +127,8 @@ fun MenuAplicacion(
             )
         }
 
-        if (alVerContactos != null) {
+        // Contactos: solo Ejecutivo y Supervisor.
+        if (alVerContactos != null && !esGestionActivaciones) {
             DropdownMenuItem(
                 text = {
                     Text(
@@ -136,7 +146,8 @@ fun MenuAplicacion(
             )
         }
 
-        if (alAbrirLectorQR != null) {
+        // Lector QR: no se muestra en Gestión de Activaciones.
+        if (alAbrirLectorQR != null && !esGestionActivaciones) {
             DropdownMenuItem(
                 text = {
                     Text("Leer código QR")
@@ -148,6 +159,7 @@ fun MenuAplicacion(
             )
         }
 
+        // Cerrar sesión disponible para todos.
         DropdownMenuItem(
             text = {
                 Text(

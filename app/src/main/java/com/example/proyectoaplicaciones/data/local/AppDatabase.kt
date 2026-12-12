@@ -16,22 +16,22 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OrganizacionEntity::class,
         ContactoEntity::class,
         SeguimientoEntity::class,
-        EventoEntity::class
+        EventoEntity::class,
+        AsistenciaEntity::class,
+        ActivacionEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun oportunidadDao(): OportunidadDao
-
     abstract fun organizacionDao(): OrganizacionDao
-
     abstract fun contactoDao(): ContactoDao
-
     abstract fun seguimientoDao(): SeguimientoDao
-
     abstract fun eventoDao(): EventoDao
+    abstract fun asistenciaDao(): AsistenciaDao
+    abstract fun activacionDao(): ActivacionDao
 
     companion object {
 
@@ -290,6 +290,67 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Migración de la versión 6 a la versión 7.
+        // Crea la tabla para registrar las asistencias confirmadas.
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS asistencias (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        eventoId INTEGER NOT NULL,
+                        usuarioCorreo TEXT NOT NULL,
+                        FOREIGN KEY(eventoId)
+                        REFERENCES eventos(id)
+                        ON UPDATE NO ACTION
+                        ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+
+                database.execSQL(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_asistencias_eventoId_usuarioCorreo
+                    ON asistencias(eventoId, usuarioCorreo)
+                    """.trimIndent()
+                )
+            }
+        }
+
+        // Migración de la versión 7 a la versión 8.
+        // Crea la tabla para gestionar los resultados de las activaciones.
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS activaciones (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        eventoId INTEGER NOT NULL,
+                        responsable TEXT NOT NULL,
+                        resultado TEXT NOT NULL,
+                        observacionesResultado TEXT NOT NULL,
+                        proximasAcciones TEXT NOT NULL,
+                        FOREIGN KEY(eventoId)
+                        REFERENCES eventos(id)
+                        ON UPDATE NO ACTION
+                        ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+
+                database.execSQL(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_activaciones_eventoId
+                    ON activaciones(eventoId)
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -307,9 +368,10 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
-                    // Recrea la base de datos si falta una migración.
                     .fallbackToDestructiveMigration()
                     .build()
                     .also {

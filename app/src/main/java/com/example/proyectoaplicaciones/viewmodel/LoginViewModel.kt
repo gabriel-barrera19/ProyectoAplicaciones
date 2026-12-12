@@ -37,6 +37,14 @@ class LoginViewModel : ViewModel() {
                 rol = "SUPERVISOR_COMERCIAL"
             ),
             contrasena = "Super1234"
+        ),
+        CredencialLocal(
+            usuario = UsuarioLocal(
+                nombre = "Gestión de Activaciones",
+                correo = "activaciones@demo.cl",
+                rol = "GESTION_ACTIVACIONES"
+            ),
+            contrasena = "Activa1234"
         )
     )
 
