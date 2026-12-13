@@ -1,5 +1,13 @@
 package com.example.proyectoaplicaciones.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +44,28 @@ fun EventoScreen(
     val eventos by eventoViewModel.eventos.collectAsState()
     val organizaciones by organizacionViewModel.organizaciones.collectAsState()
     val estadoFormulario by eventoViewModel.estado.collectAsState()
+
+    // Eventos obtenidos desde MongoDB Atlas.
+    val eventosMongo by eventoViewModel.eventosMongo.collectAsState()
+    val cargandoMongo by eventoViewModel.cargandoMongo.collectAsState()
+    val errorMongo by eventoViewModel.errorMongo.collectAsState()
+
+    // Permiso de Android 17 para acceder a la red local.
+    val context = LocalContext.current
+
+    val permisoRedLocalLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) {
+            eventoViewModel.cargarEventosMongo()
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "Debes permitir el acceso a la red local para consultar MongoDB.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     val esEjecutivo =
         usuario.rol.equals("EJECUTIVO_COMERCIAL", ignoreCase = true)
@@ -431,6 +461,103 @@ fun EventoScreen(
                         .padding(padding)
                 ) {
 
+                    // -------------------------------------------------
+                    // EVENTOS OBTENIDOS DESDE MONGODB ATLAS
+                    // -------------------------------------------------
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Eventos desde MongoDB Atlas",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Button(
+                                onClick = {
+                                    if (
+                                        Build.VERSION.SDK_INT >= 37 &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.ACCESS_LOCAL_NETWORK
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        permisoRedLocalLauncher.launch(
+                                            Manifest.permission.ACCESS_LOCAL_NETWORK
+                                        )
+                                    } else {
+                                        eventoViewModel.cargarEventosMongo()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !cargandoMongo
+                            ) {
+                                Text(
+                                    if (cargandoMongo) "Cargando eventos..."
+                                    else "Mostrar eventos de MongoDB"
+                                )
+                            }
+
+                            if (cargandoMongo) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            errorMongo?.let { error ->
+                                Text(
+                                    text = error,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            if (!cargandoMongo && errorMongo == null && eventosMongo.isEmpty()) {
+                                Text("Presiona el botón para consultar los eventos.")
+                            }
+
+                            if (eventosMongo.isNotEmpty()) {
+                                Text(
+                                    text = "Eventos encontrados: ${eventosMongo.size}",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 280.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(eventosMongo) { evento ->
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                            )
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = evento.nombre ?: "Evento sin nombre",
+                                                    style = MaterialTheme.typography.titleSmall
+                                                )
+                                                Text("Tipo: ${evento.tipo ?: "No especificado"}")
+                                                Text("Descripción: ${evento.descripcion ?: "Sin descripción"}")
+                                                Text("Fecha de inicio: ${evento.fechaInicio ?: "No especificada"}")
+                                                Text("Ubicación: ${evento.ubicacion ?: "No especificada"}")
+                                                Text("Comuna: ${evento.comuna ?: "No especificada"}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // PESTAÑAS DEL PERFIL GESTIÓN DE ACTIVACIONES.
                     if (esGestionActivaciones) {
                         Row(
@@ -472,7 +599,9 @@ fun EventoScreen(
 
                     if (listaEventos.isEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -491,7 +620,9 @@ fun EventoScreen(
                     } else {
 
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {

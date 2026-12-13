@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyectoaplicaciones.data.local.EventoEntity
 import com.example.proyectoaplicaciones.data.local.ActivacionEntity
+import com.example.proyectoaplicaciones.data.remote.EventoMongoDto
+import com.example.proyectoaplicaciones.data.remote.EventosMongoRepository
 import com.example.proyectoaplicaciones.model.EventoErrores
 import com.example.proyectoaplicaciones.model.EventoUiState
 import com.example.proyectoaplicaciones.repository.EventoRepository
@@ -19,12 +21,71 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel del módulo de eventos.
- * Gestiona el formulario, las validaciones,
- * las operaciones CRUD, las asistencias y las activaciones.
+ * Gestiona eventos locales de Room y eventos remotos de MongoDB,
+ * además de formularios, asistencias y activaciones.
  */
 class EventoViewModel(
     private val repository: EventoRepository
 ) : ViewModel() {
+
+    // -------------------------------------------------
+    // EVENTOS REMOTOS DE MONGODB
+    // -------------------------------------------------
+
+    private val eventosMongoRepository = EventosMongoRepository()
+
+    // Lista de eventos obtenidos desde MongoDB.
+    private val _eventosMongo =
+        MutableStateFlow<List<EventoMongoDto>>(emptyList())
+
+    val eventosMongo: StateFlow<List<EventoMongoDto>> =
+        _eventosMongo.asStateFlow()
+
+    // Estado de carga de la consulta remota.
+    private val _cargandoMongo = MutableStateFlow(false)
+
+    val cargandoMongo: StateFlow<Boolean> =
+        _cargandoMongo.asStateFlow()
+
+    // Mensaje de error de la consulta remota.
+    private val _errorMongo = MutableStateFlow<String?>(null)
+
+    val errorMongo: StateFlow<String?> =
+        _errorMongo.asStateFlow()
+
+    // Consulta los eventos almacenados en MongoDB Atlas.
+    fun cargarEventosMongo() {
+        viewModelScope.launch {
+            _cargandoMongo.value = true
+            _errorMongo.value = null
+
+            try {
+                _eventosMongo.value =
+                    eventosMongoRepository.obtenerEventos()
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "EVENTOS_MONGO",
+                    "Error al consultar MongoDB",
+                    e
+                )
+
+                _errorMongo.value =
+                    "No se pudieron cargar los eventos: " +
+                            (e.localizedMessage ?: "Error desconocido")
+            } finally {
+                _cargandoMongo.value = false
+            }
+        }
+    }
+
+    // Limpia el mensaje de error de MongoDB.
+    fun limpiarErrorMongo() {
+        _errorMongo.value = null
+    }
+
+    // -------------------------------------------------
+    // EVENTOS LOCALES DE ROOM
+    // -------------------------------------------------
 
     // Estado privado del formulario.
     private val _estado = MutableStateFlow(EventoUiState())
