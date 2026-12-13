@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.proyectoaplicaciones.data.local.EventoEntity
 import com.example.proyectoaplicaciones.data.local.ActivacionEntity
 import com.example.proyectoaplicaciones.data.remote.EventoMongoDto
+import com.example.proyectoaplicaciones.data.remote.AsistenciaMongoDto
 import com.example.proyectoaplicaciones.data.remote.EventosMongoRepository
 import com.example.proyectoaplicaciones.model.EventoErrores
 import com.example.proyectoaplicaciones.model.EventoUiState
@@ -84,6 +85,150 @@ class EventoViewModel(
     }
 
     // -------------------------------------------------
+    // ASISTENCIAS REMOTAS DE MONGODB
+    // -------------------------------------------------
+
+    // Asistencias confirmadas por el usuario.
+    private val _asistenciasMongo =
+        MutableStateFlow<List<AsistenciaMongoDto>>(emptyList())
+
+    val asistenciasMongo: StateFlow<List<AsistenciaMongoDto>> =
+        _asistenciasMongo.asStateFlow()
+
+    // Identificadores de eventos MongoDB ya confirmados.
+    private val _eventosConfirmadosMongo =
+        MutableStateFlow<Set<String>>(emptySet())
+
+    val eventosConfirmadosMongo: StateFlow<Set<String>> =
+        _eventosConfirmadosMongo.asStateFlow()
+
+    // Estado de carga de las asistencias.
+    private val _cargandoAsistenciasMongo =
+        MutableStateFlow(false)
+
+    val cargandoAsistenciasMongo: StateFlow<Boolean> =
+        _cargandoAsistenciasMongo.asStateFlow()
+
+    // Consultar las asistencias de un usuario en MongoDB.
+    fun cargarAsistenciasMongo(usuarioCorreo: String) {
+        viewModelScope.launch {
+            _cargandoAsistenciasMongo.value = true
+
+            try {
+                val resultado =
+                    eventosMongoRepository.obtenerAsistenciasUsuario(
+                        usuarioCorreo
+                    )
+
+                _asistenciasMongo.value = resultado
+
+                _eventosConfirmadosMongo.value = resultado
+                    .filter { it.estado == "CONFIRMADA" }
+                    .mapNotNull { it.eventoId }
+                    .toSet()
+
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "ASISTENCIAS_MONGO",
+                    "Error al consultar asistencias",
+                    e
+                )
+
+                _mensaje.value =
+                    "No se pudieron consultar las asistencias."
+            } finally {
+                _cargandoAsistenciasMongo.value = false
+            }
+        }
+    }
+
+    // Confirmar asistencia a un evento de MongoDB.
+    fun confirmarAsistenciaMongo(
+        eventoId: String,
+        usuarioCorreo: String
+    ) {
+        if (eventoId.isBlank() || usuarioCorreo.isBlank()) {
+            _mensaje.value =
+                "Faltan datos para confirmar la asistencia."
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                if (eventoId in _eventosConfirmadosMongo.value) {
+                    _mensaje.value =
+                        "Ya confirmaste tu asistencia a este evento."
+                    return@launch
+                }
+
+                eventosMongoRepository.confirmarAsistencia(
+                    eventoId = eventoId,
+                    usuarioCorreo = usuarioCorreo
+                )
+
+                _mensaje.value =
+                    "Asistencia confirmada correctamente."
+
+                // Actualizar las confirmaciones después de registrar.
+                cargarAsistenciasMongo(usuarioCorreo)
+
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "ASISTENCIAS_MONGO",
+                    "Error al confirmar asistencia",
+                    e
+                )
+
+                _mensaje.value =
+                    "No se pudo confirmar la asistencia: " +
+                            (e.localizedMessage ?: "Error desconocido")
+            }
+        }
+    }
+
+    // Cancelar asistencia a un evento de MongoDB.
+    // El registro se elimina en Atlas y luego se actualiza el estado local.
+    fun cancelarAsistenciaMongo(
+        eventoId: String,
+        usuarioCorreo: String
+    ) {
+        if (eventoId.isBlank() || usuarioCorreo.isBlank()) {
+            _mensaje.value =
+                "Faltan datos para cancelar la asistencia."
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val eliminada = eventosMongoRepository.cancelarAsistencia(
+                    eventoId = eventoId,
+                    usuarioCorreo = usuarioCorreo
+                )
+
+                if (eliminada) {
+                    _mensaje.value =
+                        "Asistencia cancelada correctamente."
+                    cargarAsistenciasMongo(usuarioCorreo)
+                } else {
+                    _mensaje.value =
+                        "No se encontró una asistencia para cancelar."
+                    cargarAsistenciasMongo(usuarioCorreo)
+                }
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "ASISTENCIAS_MONGO",
+                    "Error al cancelar asistencia",
+                    e
+                )
+
+                _mensaje.value =
+                    "No se pudo cancelar la asistencia: " +
+                            (e.localizedMessage ?: "Error desconocido")
+            }
+        }
+    }
+
+    // -------------------------------------------------
     // EVENTOS LOCALES DE ROOM
     // -------------------------------------------------
 
@@ -91,7 +236,8 @@ class EventoViewModel(
     private val _estado = MutableStateFlow(EventoUiState())
 
     // Estado público observado por la interfaz.
-    val estado: StateFlow<EventoUiState> = _estado.asStateFlow()
+    val estado: StateFlow<EventoUiState> =
+        _estado.asStateFlow()
 
     // Lista observable de eventos almacenados en Room.
     val eventos: StateFlow<List<EventoEntity>> =
@@ -128,7 +274,9 @@ class EventoViewModel(
     }
 
     fun onDescripcionChange(valor: String) {
-        _estado.update { it.copy(descripcion = valor) }
+        _estado.update {
+            it.copy(descripcion = valor)
+        }
     }
 
     fun onFechaInicioChange(valor: String) {
@@ -156,7 +304,9 @@ class EventoViewModel(
     }
 
     fun onHorarioChange(valor: String) {
-        _estado.update { it.copy(horario = valor) }
+        _estado.update {
+            it.copy(horario = valor)
+        }
     }
 
     fun onUbicacionChange(valor: String) {
@@ -187,41 +337,60 @@ class EventoViewModel(
     }
 
     fun onOrganizacionChange(valor: Int?) {
-        _estado.update { it.copy(organizacionId = valor) }
+        _estado.update {
+            it.copy(organizacionId = valor)
+        }
     }
 
     fun onPublicoObjetivoChange(valor: String) {
-        _estado.update { it.copy(publicoObjetivo = valor) }
+        _estado.update {
+            it.copy(publicoObjetivo = valor)
+        }
     }
 
     fun onPublicoEsperadoChange(valor: String) {
-        _estado.update { it.copy(publicoEsperado = valor) }
+        _estado.update {
+            it.copy(publicoEsperado = valor)
+        }
     }
 
     fun onCantidadAsistentesChange(valor: String) {
         _estado.update {
-            it.copy(cantidadEstimadaAsistentes = valor.filter(Char::isDigit))
+            it.copy(
+                cantidadEstimadaAsistentes =
+                    valor.filter(Char::isDigit)
+            )
         }
     }
 
     fun onCondicionesChange(valor: String) {
-        _estado.update { it.copy(condicionesParticipacion = valor) }
+        _estado.update {
+            it.copy(condicionesParticipacion = valor)
+        }
     }
 
     fun onRequisitosChange(valor: String) {
-        _estado.update { it.copy(requisitos = valor) }
+        _estado.update {
+            it.copy(requisitos = valor)
+        }
     }
 
     fun onCostosChange(valor: String) {
-        _estado.update { it.copy(costosReferenciales = valor) }
+        _estado.update {
+            it.copy(costosReferenciales = valor)
+        }
     }
 
     fun onEspaciosChange(valor: String) {
-        _estado.update { it.copy(espaciosDisponibles = valor) }
+        _estado.update {
+            it.copy(espaciosDisponibles = valor)
+        }
     }
 
     fun onObservacionesChange(valor: String) {
-        _estado.update { it.copy(observaciones = valor) }
+        _estado.update {
+            it.copy(observaciones = valor)
+        }
     }
 
     // Prepara el formulario para registrar un evento nuevo.
@@ -300,7 +469,9 @@ class EventoViewModel(
             } else null
         )
 
-        _estado.update { it.copy(errores = errores) }
+        _estado.update {
+            it.copy(errores = errores)
+        }
 
         return listOf(
             errores.nombre,
@@ -337,7 +508,8 @@ class EventoViewModel(
             publicoEsperado = actual.publicoEsperado.trim(),
             cantidadEstimadaAsistentes =
                 actual.cantidadEstimadaAsistentes.toIntOrNull(),
-            condicionesParticipacion = actual.condicionesParticipacion.trim(),
+            condicionesParticipacion =
+                actual.condicionesParticipacion.trim(),
             requisitos = actual.requisitos.trim(),
             costosReferenciales = actual.costosReferenciales.trim(),
             espaciosDisponibles = actual.espaciosDisponibles.trim(),
@@ -348,29 +520,34 @@ class EventoViewModel(
             try {
                 if (idActual == null) {
                     repository.insertar(evento)
-                    _mensaje.value = "Evento registrado correctamente."
+                    _mensaje.value =
+                        "Evento registrado correctamente."
                 } else {
                     repository.actualizar(evento)
-                    _mensaje.value = "Evento actualizado correctamente."
+                    _mensaje.value =
+                        "Evento actualizado correctamente."
                 }
 
                 prepararNuevoEvento()
 
             } catch (e: Exception) {
                 _mensaje.value =
-                    "Error al guardar el evento: ${e.localizedMessage ?: "error desconocido"}"
+                    "Error al guardar el evento: " +
+                            (e.localizedMessage ?: "error desconocido")
             }
         }
     }
 
-    // Conserva el método anterior para las llamadas existentes de EventoScreen.
+    // Conserva el método anterior para EventoScreen.
     fun registrarEvento(evento: EventoEntity) {
         viewModelScope.launch {
             try {
                 repository.insertar(evento)
-                _mensaje.value = "Evento registrado correctamente."
+                _mensaje.value =
+                    "Evento registrado correctamente."
             } catch (e: Exception) {
-                _mensaje.value = "Error al registrar el evento."
+                _mensaje.value =
+                    "Error al registrar el evento."
             }
         }
     }
@@ -380,9 +557,11 @@ class EventoViewModel(
         viewModelScope.launch {
             try {
                 repository.actualizar(evento)
-                _mensaje.value = "Evento actualizado correctamente."
+                _mensaje.value =
+                    "Evento actualizado correctamente."
             } catch (e: Exception) {
-                _mensaje.value = "Error al actualizar el evento."
+                _mensaje.value =
+                    "Error al actualizar el evento."
             }
         }
     }
@@ -392,9 +571,11 @@ class EventoViewModel(
         viewModelScope.launch {
             try {
                 repository.eliminar(evento)
-                _mensaje.value = "Evento eliminado correctamente."
+                _mensaje.value =
+                    "Evento eliminado correctamente."
             } catch (e: Exception) {
-                _mensaje.value = "Error al eliminar el evento."
+                _mensaje.value =
+                    "Error al eliminar el evento."
             }
         }
     }
@@ -414,9 +595,10 @@ class EventoViewModel(
 
     // -------------------------------------------------
     // FUNCIONES DE ASISTENCIA DEL PERFIL DE ACTIVACIONES
+    // ROOM - NO SE MODIFICAN
     // -------------------------------------------------
 
-    // Confirma la asistencia de un usuario a un evento.
+    // Confirma la asistencia de un usuario a un evento local.
     fun confirmarAsistencia(eventoId: Int, usuarioCorreo: String) {
         viewModelScope.launch {
             try {
@@ -438,12 +620,13 @@ class EventoViewModel(
                         "Asistencia confirmada correctamente."
                 }
             } catch (e: Exception) {
-                _mensaje.value = "Error al confirmar la asistencia."
+                _mensaje.value =
+                    "Error al confirmar la asistencia."
             }
         }
     }
 
-    // Obtiene los eventos a los que el usuario ya confirmó asistencia.
+    // Obtiene eventos locales confirmados por un usuario.
     fun obtenerEventosConfirmados(
         usuarioCorreo: String
     ): Flow<List<EventoEntity>> {
@@ -479,7 +662,8 @@ class EventoViewModel(
         viewModelScope.launch {
             try {
                 if (responsable.isBlank()) {
-                    _mensaje.value = "Debes asignar un responsable."
+                    _mensaje.value =
+                        "Debes asignar un responsable."
                     return@launch
                 }
 
@@ -487,7 +671,8 @@ class EventoViewModel(
                     eventoId = eventoId,
                     responsable = responsable.trim(),
                     resultado = resultado.trim(),
-                    observacionesResultado = observacionesResultado.trim(),
+                    observacionesResultado =
+                        observacionesResultado.trim(),
                     proximasAcciones = proximasAcciones.trim()
                 )
 
@@ -498,7 +683,8 @@ class EventoViewModel(
 
             } catch (e: Exception) {
                 _mensaje.value =
-                    "Error al guardar la activación: ${e.localizedMessage ?: "error desconocido"}"
+                    "Error al guardar la activación: " +
+                            (e.localizedMessage ?: "error desconocido")
             }
         }
     }

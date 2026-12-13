@@ -50,6 +50,12 @@ fun EventoScreen(
     val cargandoMongo by eventoViewModel.cargandoMongo.collectAsState()
     val errorMongo by eventoViewModel.errorMongo.collectAsState()
 
+    // Asistencias remotas guardadas en MongoDB para el usuario actual.
+    val eventosConfirmadosMongo by eventoViewModel.eventosConfirmadosMongo.collectAsState()
+    val cargandoAsistenciasMongo by eventoViewModel.cargandoAsistenciasMongo.collectAsState()
+    var mostrarConfirmadosMongo by remember { mutableStateOf(false) }
+    var eventoMongoParaCancelar by remember { mutableStateOf<Pair<String, String>?>(null) }
+
     // Permiso de Android 17 para acceder a la red local.
     val context = LocalContext.current
 
@@ -58,6 +64,9 @@ fun EventoScreen(
     ) { concedido ->
         if (concedido) {
             eventoViewModel.cargarEventosMongo()
+            if (usuario.rol.equals("GESTION_ACTIVACIONES", ignoreCase = true)) {
+                eventoViewModel.cargarAsistenciasMongo(usuario.correo)
+            }
         } else {
             android.widget.Toast.makeText(
                 context,
@@ -492,6 +501,9 @@ fun EventoScreen(
                                         )
                                     } else {
                                         eventoViewModel.cargarEventosMongo()
+                                        if (esGestionActivaciones) {
+                                            eventoViewModel.cargarAsistenciasMongo(usuario.correo)
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -519,37 +531,136 @@ fun EventoScreen(
                             }
 
                             if (eventosMongo.isNotEmpty()) {
+                                if (esGestionActivaciones) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!mostrarConfirmadosMongo) {
+                                            Button(
+                                                onClick = { mostrarConfirmadosMongo = false },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Todos los eventos") }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { mostrarConfirmadosMongo = false },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Todos los eventos") }
+                                        }
+
+                                        if (mostrarConfirmadosMongo) {
+                                            Button(
+                                                onClick = { mostrarConfirmadosMongo = true },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Mis confirmados (${eventosConfirmadosMongo.size})") }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { mostrarConfirmadosMongo = true },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Mis confirmados (${eventosConfirmadosMongo.size})") }
+                                        }
+                                    }
+                                    if (cargandoAsistenciasMongo) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+
+                                val eventosMongoVisibles = if (esGestionActivaciones && mostrarConfirmadosMongo) {
+                                    eventosMongo.filter { it.id != null && it.id in eventosConfirmadosMongo }
+                                } else {
+                                    eventosMongo
+                                }
+
                                 Text(
-                                    text = "Eventos encontrados: ${eventosMongo.size}",
+                                    text = if (esGestionActivaciones && mostrarConfirmadosMongo) {
+                                        "Eventos confirmados en MongoDB: ${eventosMongoVisibles.size}"
+                                    } else {
+                                        "Eventos encontrados: ${eventosMongoVisibles.size}"
+                                    },
                                     style = MaterialTheme.typography.titleSmall
                                 )
 
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 280.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(eventosMongo) { evento ->
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                            )
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = evento.nombre ?: "Evento sin nombre",
-                                                    style = MaterialTheme.typography.titleSmall
+                                if (eventosMongoVisibles.isEmpty()) {
+                                    Text(
+                                        if (esGestionActivaciones && mostrarConfirmadosMongo) {
+                                            "Todavía no tienes eventos de MongoDB confirmados."
+                                        } else {
+                                            "No hay eventos para mostrar."
+                                        }
+                                    )
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 360.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(
+                                            items = eventosMongoVisibles,
+                                            key = { it.id ?: it.nombre.orEmpty() }
+                                        ) { evento ->
+                                            val eventoIdMongo = evento.id.orEmpty()
+                                            val yaConfirmadoMongo = eventoIdMongo.isNotBlank() &&
+                                                    eventoIdMongo in eventosConfirmadosMongo
+
+                                            Card(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
                                                 )
-                                                Text("Tipo: ${evento.tipo ?: "No especificado"}")
-                                                Text("Descripción: ${evento.descripcion ?: "Sin descripción"}")
-                                                Text("Fecha de inicio: ${evento.fechaInicio ?: "No especificada"}")
-                                                Text("Ubicación: ${evento.ubicacion ?: "No especificada"}")
-                                                Text("Comuna: ${evento.comuna ?: "No especificada"}")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = evento.nombre ?: "Evento sin nombre",
+                                                        style = MaterialTheme.typography.titleSmall
+                                                    )
+                                                    Text("Tipo: ${evento.tipo ?: "No especificado"}")
+                                                    Text("Descripción: ${evento.descripcion ?: "Sin descripción"}")
+                                                    Text("Fecha de inicio: ${evento.fechaInicio ?: "No especificada"}")
+                                                    Text("Fecha de término: ${evento.fechaTermino ?: "No especificada"}")
+                                                    Text("Horario: ${evento.horario ?: "No especificado"}")
+                                                    Text("Ubicación: ${evento.ubicacion ?: "No especificada"}")
+                                                    Text("Comuna: ${evento.comuna ?: "No especificada"}")
+                                                    Text("Región: ${evento.region ?: "No especificada"}")
+
+                                                    if (esGestionActivaciones) {
+                                                        if (yaConfirmadoMongo) {
+                                                            Text(
+                                                                text = "Asistencia confirmada",
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                style = MaterialTheme.typography.labelLarge
+                                                            )
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    eventoMongoParaCancelar = Pair(
+                                                                        eventoIdMongo,
+                                                                        evento.nombre ?: "este evento"
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                enabled = !cargandoAsistenciasMongo
+                                                            ) {
+                                                                Text("Deshacer asistencia")
+                                                            }
+                                                        } else {
+                                                            Button(
+                                                                onClick = {
+                                                                    eventoViewModel.confirmarAsistenciaMongo(
+                                                                        eventoId = eventoIdMongo,
+                                                                        usuarioCorreo = usuario.correo
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                enabled = eventoIdMongo.isNotBlank() && !cargandoAsistenciasMongo
+                                                            ) {
+                                                                Text("Confirmar asistencia")
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -765,6 +876,43 @@ fun EventoScreen(
                     }
                 ) {
                     Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    // DIÁLOGO PARA CONFIRMAR LA CANCELACIÓN DE ASISTENCIA EN MONGODB.
+    eventoMongoParaCancelar?.let { (eventoId, nombreEvento) ->
+        AlertDialog(
+            onDismissRequest = {
+                eventoMongoParaCancelar = null
+            },
+            title = {
+                Text("Deshacer asistencia")
+            },
+            text = {
+                Text("¿Estás seguro de que deseas cancelar tu asistencia a $nombreEvento?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        eventoViewModel.cancelarAsistenciaMongo(
+                            eventoId = eventoId,
+                            usuarioCorreo = usuario.correo
+                        )
+                        eventoMongoParaCancelar = null
+                    }
+                ) {
+                    Text("Sí, cancelar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        eventoMongoParaCancelar = null
+                    }
+                ) {
+                    Text("No, volver")
                 }
             }
         )
