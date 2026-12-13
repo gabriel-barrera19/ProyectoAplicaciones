@@ -9,3 +9,15 @@ local.properties
 .cxx
 *.apk
 *.aar
+# Gradle y archivos de compilación
+.gradle/
+**/build/
+
+# Archivos generados por Kotlin
+.kotlin/
+**/generated/
+**/intermediates/
+**/kspCaches/
+
+# Archivos temporales
+*.log
